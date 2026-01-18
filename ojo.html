@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Procedural Matrix Eye</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            overflow: hidden; /* Evitar scrollbars */
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Capa estética para simular pantalla CRT vieja */
+        #crt-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none; /* Dejar pasar el mouse */
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <div id="crt-overlay"></div>
+    <canvas id="matrixCanvas"></canvas>
+</div>
+
+<script>
+    /**
+     * CONFIGURACIÓN
+     */
+    const CHARACTERS = "THIS IS T H I S 1 0 ¿ ?".split(''); // Caracteres basados en la imagen
+    const FONT_SIZE = 12;
+    const DENSITY_COMPENSATION = 1; // Ajuste de brillo
+
+    const canvas = document.getElementById('matrixCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Canvas oculto para generar la forma del ojo proceduralmente
+    const bufferCanvas = document.createElement('canvas');
+    const bufferCtx = bufferCanvas.getContext('2d');
+
+    let width, height;
+    let symbols = [];
+    let eyeMapData = []; // Guardará el mapa de brillo del ojo
+    let mouse = { x: 0, y: 0, active: false };
+
+    // Inicializar tamaños
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        
+        canvas.width = width;
+        canvas.height = height;
+        bufferCanvas.width = width;
+        bufferCanvas.height = height;
+
+        initSymbols();
+        drawProceduralEyeMap(); // Redibujar el ojo "fantasma" si cambia el tamaño
+    }
+
+    /**
+     * MAGIA PROCEDURAL: DIBUJAR UN OJO SIN IMÁGENES
+     * Usamos curvas Bezier y Gradientes para pintar un ojo en escala de grises
+     * en el canvas oculto. Esto servirá de mapa para las letras.
+     */
+    function drawProceduralEyeMap() {
+        const cx = width / 2;
+        const cy = height / 2;
+        
+        // El tamaño del ojo será proporcional a la pantalla
+        const eyeScale = Math.min(width, height) * 0.55; 
+
+        // Limpiar buffer
+        bufferCtx.fillStyle = 'black';
+        bufferCtx.fillRect(0, 0, width, height);
+
+        // 1. DIBUJAR EL RUIDO DE FONDO (PIEL)
+        // Esto crea esas letras dispersas alrededor del ojo
+        for(let i=0; i<300; i++) {
+            const rx = Math.random() * width;
+            const ry = Math.random() * height;
+            const dist = Math.hypot(rx - cx, ry - cy);
+            // Ruido solo cerca del centro
+            if (dist < eyeScale * 1.5) {
+                const noiseSize = Math.random() * 50;
+                bufferCtx.fillStyle = `rgba(30, 30, 30, ${Math.random() * 0.3})`;
+                bufferCtx.beginPath();
+                bufferCtx.arc(rx, ry, noiseSize, 0, Math.PI * 2);
+                bufferCtx.fill();
+            }
+        }
+
+        bufferCtx.save();
+        
+        // 2. DIBUJAR LA FORMA DE ALMENDRA (PÁRPADOS)
+        bufferCtx.beginPath();
+        // Curva superior
+        bufferCtx.moveTo(cx - eyeScale, cy);
+        bufferCtx.bezierCurveTo(cx - eyeScale/3, cy - eyeScale/1.5, cx + eyeScale/3, cy - eyeScale/1.5, cx + eyeScale, cy);
+        // Curva inferior
+        bufferCtx.bezierCurveTo(cx + eyeScale/3, cy + eyeScale/1.2, cx - eyeScale/3, cy + eyeScale/1.2, cx - eyeScale, cy);
+        bufferCtx.closePath();
+
+        // Crear gradiente para la "Esclerótica" (parte blanca)
+        // No la hacemos blanca pura para dar textura
+        const scleraGrad = bufferCtx.createRadialGradient(cx, cy, eyeScale * 0.2, cx, cy, eyeScale);
+        scleraGrad.addColorStop(0, '#555'); // Centro grisáceo
+        scleraGrad.addColorStop(0.5, '#222'); // Bordes oscuros
+        scleraGrad.addColorStop(1, '#000');
+        
+        bufferCtx.fillStyle = scleraGrad; 
+        bufferCtx.fill();
+
+        // Hacer recorte (clip) para que el iris no se salga del ojo
+        bufferCtx.clip();
+
+        // 3. DIBUJAR IRIS (Interactivo: Sigue sutilmente al mouse)
+        // Calcular offset del iris basado en el mouse
+        let pupilX = cx;
+        let pupilY = cy;
+        
+        if (mouse.active) {
+            // Movimiento limitado del ojo (mirar al mouse)
+            const dx = (mouse.x - width/2) * 0.15;
+            const dy = (mouse.y - height/2) * 0.15;
+            pupilX += dx;
+            pupilY += dy;
+        }
+
+        const irisRadius = eyeScale * 0.35;
+        
+        // Gradiente del iris
+        const irisGrad = bufferCtx.createRadialGradient(pupilX, pupilY, irisRadius * 0.2, pupilX, pupilY, irisRadius);
+        irisGrad.addColorStop(0, '#aaa'); // Cerca pupila
+        irisGrad.addColorStop(0.7, '#fff'); // Iris brillante
+        irisGrad.addColorStop(0.9, '#333'); // Borde iris
+        irisGrad.addColorStop(1, '#000');
+
+        bufferCtx.beginPath();
+        bufferCtx.arc(pupilX, pupilY, irisRadius, 0, Math.PI * 2);
+        bufferCtx.fillStyle = irisGrad;
+        bufferCtx.fill();
+
+        // Texto Iris interior (Fibras)
+        // Simulamos las líneas del iris dibujando lineas aleatorias radiales
+        bufferCtx.translate(pupilX, pupilY);
+        for(let i=0; i<60; i++) {
+            bufferCtx.rotate((Math.PI * 2) / 60);
+            bufferCtx.beginPath();
+            bufferCtx.moveTo(irisRadius * 0.4, 0);
+            bufferCtx.lineTo(irisRadius * 0.95, 0);
+            bufferCtx.strokeStyle = `rgba(0,0,0, ${Math.random() * 0.5})`;
+            bufferCtx.stroke();
+        }
+        bufferCtx.translate(-pupilX, -pupilY); // Restaurar translación para siguientes dibujos
+
+        // 4. PUPILA
+        bufferCtx.beginPath();
+        bufferCtx.arc(pupilX, pupilY, irisRadius * 0.35, 0, Math.PI * 2);
+        bufferCtx.fillStyle = 'black'; // La pupila es oscuridad absoluta (sin letras)
+        bufferCtx.fill();
+
+        // 5. BRILLO ESPECULAR (REFLEJO DE LUZ)
+        // Esto le da vida al ojo.
+        bufferCtx.beginPath();
+        bufferCtx.arc(pupilX + irisRadius * 0.3, pupilY - irisRadius * 0.3, irisRadius * 0.15, 0, Math.PI * 2);
+        bufferCtx.fillStyle = 'white'; // Brillo máximo -> Texto muy visible
+        bufferCtx.fill();
+
+        bufferCtx.restore(); // Quitar recorte de párpados
+
+        // CAPTURA DE DATOS
+        // Obtenemos el arreglo de pixeles del buffer. 
+        // Cada pixel tiene R, G, B, Alpha. Usaremos R para determinar el brillo.
+        const imageData = bufferCtx.getImageData(0, 0, width, height);
+        eyeMapData = new Uint32Array(imageData.data.buffer); 
+    }
+
+    /**
+     * SISTEMA DE MATRIZ
+     */
+    class Symbol {
+        constructor(x, y, fontSize, canvasHeight) {
+            this.x = x;
+            this.y = y;
+            this.fontSize = fontSize;
+            this.canvasHeight = canvasHeight;
+            this.text = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+            // Velocidad aleatoria de caída (rain)
+            this.speed = Math.random() * 1.5 + 0.5;
+            
+            // Ciclo para cambiar el carácter aleatoriamente (Efecto Matrix glitch)
+            this.switchInterval = Math.floor(Math.random() * 20 + 5); 
+            this.frameCount = 0;
+        }
+
+        draw(ctx, width) {
+            this.frameCount++;
+
+            // 1. Obtener brillo del mapa fantasma
+            // Coordenadas enteras para buscar en array
+            const mapX = Math.floor(this.x);
+            const mapY = Math.floor(this.y);
+            
+            let brightness = 0;
+
+            // Validación de límites
+            if (mapX >= 0 && mapX < width && mapY >= 0 && mapY < this.canvasHeight) {
+                // Lectura de pixeles. Uint32Array contiene los datos en formato 0xAABBGGRR (little endian)
+                // Solo necesitamos un canal ya que es escala de grises.
+                const pixel = eyeMapData[mapY * width + mapX];
+                const r = pixel & 0xFF; // Extraer componente rojo (o azul/verde, son iguales en grises)
+                brightness = r / 255;
+            }
+
+            // 2. Lógica del renderizado del carácter
+            if (this.frameCount % this.switchInterval === 0) {
+                 this.text = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+                 // Aumentar la probabilidad de que cambie de caracter si pasas el mouse cerca (interacción)
+                 if (mouse.active) {
+                     const dx = this.x - mouse.x;
+                     const dy = this.y - mouse.y;
+                     const dist = Math.sqrt(dx*dx + dy*dy);
+                     if (dist < 100) this.text = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+                 }
+            }
+
+            // La posición "lluvia" baja siempre
+            this.y += this.speed;
+
+            // Loop al llegar al final
+            if (this.y > this.canvasHeight) {
+                this.y = 0;
+            }
+
+            // 3. PINTAR EL CARÁCTER SEGÚN EL BRILLO DEL MAPA
+            // Si el brillo es 0 (negro en el mapa), no pintamos nada o muy tenue.
+            // Si es alto, pintamos verde brillante.
+            
+            if (brightness > 0.05) { // Threshold para no pintar el fondo negro total
+                
+                let alpha = brightness;
+                // Efecto "Resplandor": Verde neón cyan
+                // El color varía levemente entre verde puro y cyan
+                const g = 255; 
+                const b = Math.floor(brightness * 150); // Un toque de azul en zonas brillantes
+                
+                // Color primario
+                ctx.fillStyle = `rgba(0, ${g}, ${b}, ${alpha})`;
+                ctx.font =  (brightness * FONT_SIZE + 2) + "px monospace"; // El tamaño varia levemente por brillo
+                
+                // Las zonas muy brillantes (pupila reflejo) serán casi blancas
+                if (brightness > 0.9) ctx.fillStyle = `rgba(200, 255, 230, ${alpha})`;
+                
+                ctx.fillText(this.text, this.x, this.y);
+
+            } else {
+                // Dibujar muy tenue texto "ruido" en el fondo, estilo glitch
+                if (Math.random() > 0.995) {
+                    ctx.fillStyle = "rgba(0, 50, 0, 0.2)";
+                    ctx.font = FONT_SIZE + "px monospace";
+                    ctx.fillText(this.text, this.x, this.y);
+                }
+            }
+        }
+    }
+
+    function initSymbols() {
+        symbols = [];
+        const columns = width / FONT_SIZE; // Cuantas columnas de texto caben
+
+        // Crear una lluvia densa. Muchas columnas y varias "gotas" por columna para saturación
+        for (let i = 0; i < columns; i++) {
+            // Ponemos múltiples simbolos verticales por columna para asegurar densidad vertical
+            const dropsPerCol = height / FONT_SIZE;
+            for(let j = 0; j < dropsPerCol; j += 1.5) { // Salto de 1.5 para espaciar un poco verticalmente
+                // Coordenada x fija por columna, coordenada y distribuida
+                symbols.push(new Symbol(i * FONT_SIZE, j * FONT_SIZE, FONT_SIZE, height));
+            }
+        }
+    }
+
+    function animate() {
+        // Redibujar fondo semitransparente negro para crear efecto estela ("trails")
+        // Sin embargo, para una imagen estática limpia como la foto, mejor limpiar completo.
+        ctx.fillStyle = 'rgba(0, 0, 0, 1)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Si el mouse se mueve, recalcular el mapa del ojo para que se mueva la pupila
+        if (mouse.active) {
+            drawProceduralEyeMap();
+        }
+
+        symbols.forEach(symbol => symbol.draw(ctx, width));
+
+        requestAnimationFrame(animate);
+    }
+
+    // --- INTERACTIVIDAD ---
+    window.addEventListener('resize', resize);
+    
+    window.addEventListener('mousemove', function(e){
+        mouse.active = true;
+        mouse.x = e.x;
+        mouse.y = e.y;
+    });
+
+    window.addEventListener('mouseout', function(){
+        mouse.active = false;
+        // Reiniciar pupila al centro gradualmente sería complejo, simplificamos redibujando centro
+        mouse.x = width/2; 
+        mouse.y = height/2;
+        drawProceduralEyeMap();
+    });
+
+    // --- INICIO ---
+    resize();
+    animate();
+
+</script>
+
+</body>
+</html>

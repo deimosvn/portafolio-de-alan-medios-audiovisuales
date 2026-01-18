@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Deep Matrix Eye V2</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000; /* Fondo negro absoluto */
+            overflow: hidden;
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+        }
+
+        #container {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Capa de CRT mejorada para realismo retro */
+        .scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0),
+                rgba(0, 0, 0, 0) 50%,
+                rgba(0, 0, 0, 0.4) 50%,
+                rgba(0, 0, 0, 0.4)
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 5;
+        }
+        
+        .glow-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(circle, rgba(0, 50, 0, 0), rgba(0, 20, 0, 0.8) 90%);
+            pointer-events: none;
+            z-index: 6;
+            mix-blend-mode: multiply;
+        }
+
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <div class="scanlines"></div>
+    <div class="glow-overlay"></div>
+    <canvas id="mCanvas"></canvas>
+</div>
+
+<script>
+    /** 
+     * --- MATRIX REALISM ENGINE V2 --- 
+     * by [Tu Asistente IA]
+     */
+
+    const cvs = document.getElementById('mCanvas');
+    const ctx = cvs.getContext('2d');
+    
+    // Canvas Buffer: Aquí pintaremos el ojo en escala de grises. 
+    // Es invisible, pero la "Lluvia Matrix" lee este canvas para saber qué brillo tener.
+    const bufCvs = document.createElement('canvas');
+    const bufCtx = bufCvs.getContext('2d');
+
+    let w, h;
+    let particles = [];
+    const CHARS = "qwertyuiopasdfghjklzxcvbnm1234567890!@#$%^&*()-=ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ";
+    const FONT_SIZE = 10; 
+    const DENSITY = 1; 
+
+    // Variables de estado del ojo
+    let targetX = 0, targetY = 0;
+    let currentX = 0, currentY = 0;
+    let blinkFactor = 0; // 0 = abierto, 1 = cerrado
+
+    function init() {
+        w = window.innerWidth;
+        h = window.innerHeight;
+        cvs.width = w; cvs.height = h;
+        bufCvs.width = w; bufCvs.height = h;
+        
+        targetX = w/2; targetY = h/2;
+        currentX = w/2; currentY = h/2;
+
+        createParticles();
+    }
+
+    // Inicializamos las columnas de lluvia
+    function createParticles() {
+        particles = [];
+        const cols = w / FONT_SIZE;
+        for (let x = 0; x < cols; x++) {
+            // Cada columna tiene velocidad y offset aleatorios
+            particles.push({
+                x: x * FONT_SIZE,
+                y: Math.random() * h,
+                v: (Math.random() * 0.5) + 0.3, // Velocidad caída
+                chars: [], // Caracteres individuales para el efecto "estela"
+                len: Math.floor(Math.random() * 15 + 10)
+            });
+        }
+    }
+
+    /**
+     * DIBUJADO DE LA MAPA DE LUZ (ANATOMÍA OCULAR)
+     * Este código usa canvas vectorial para pintar un ojo realista en B/N.
+     */
+    function drawEyeMap(eyeX, eyeY, scale) {
+        bufCtx.fillStyle = '#000000'; // Fondo negro base (piel no iluminada)
+        bufCtx.fillRect(0, 0, w, h);
+
+        const centerX = w / 2;
+        const centerY = h / 2;
+        
+        // Offset de la pupila relativo al centro (cuánto se mueve el ojo)
+        const lookX = (eyeX - centerX) * 0.4;
+        const lookY = (eyeY - centerY) * 0.4;
+
+        // 1. PIEL Y CONTORNO DE OJOS (ZONAS CLARAS DIFUSAS)
+        // Crea ruido para pómulos y hueso de la ceja
+        drawSkinNoise(centerX, centerY, scale);
+
+        bufCtx.save();
+        
+        // --- CONSTRUCCIÓN DEL OJO ---
+
+        // A. LA ESCLERÓTICA (GLOBO BLANCO)
+        // Usamos curvas complejas para el lagrimal y la forma almendrada
+        bufCtx.beginPath();
+        // Lagrimal (Izquierda)
+        bufCtx.moveTo(centerX - scale * 1.0, centerY + scale * 0.1); 
+        // Parpado superior
+        bufCtx.bezierCurveTo(
+            centerX - scale * 0.3, centerY - scale * 0.8, // Punto control 1
+            centerX + scale * 0.4, centerY - scale * 0.8, // Punto control 2
+            centerX + scale * 1.1, centerY - scale * 0.1  // Final (Comisura externa)
+        );
+        // Parpado inferior
+        bufCtx.bezierCurveTo(
+            centerX + scale * 0.5, centerY + scale * 0.8, 
+            centerX - scale * 0.2, centerY + scale * 0.9, 
+            centerX - scale * 1.0, centerY + scale * 0.1  // Vuelta al lagrimal
+        );
+        bufCtx.fillStyle = '#444'; // Base gris oscuro para el blanco del ojo
+        bufCtx.fill();
+        bufCtx.clip(); // <--- IMPORTANTE: Todo lo siguiente se dibuja SÓLO dentro del ojo
+
+        // Sombra de globo ocular (Esférica)
+        let gradSphere = bufCtx.createRadialGradient(centerX, centerY, scale * 0.4, centerX, centerY, scale * 1.2);
+        gradSphere.addColorStop(0, '#aaa'); // Centro más brillante
+        gradSphere.addColorStop(1, '#111'); // Bordes oscuros para simular esfera 3D
+        bufCtx.fillStyle = gradSphere;
+        bufCtx.fill();
+
+        // B. EL IRIS (Con detalle fractal)
+        const irisX = centerX + lookX;
+        const irisY = centerY + lookY;
+        const irisRad = scale * 0.45;
+        
+        drawIrisDetailed(irisX, irisY, irisRad);
+
+        // C. LA PUPILA
+        bufCtx.beginPath();
+        bufCtx.arc(irisX, irisY, irisRad * 0.35, 0, Math.PI*2);
+        bufCtx.fillStyle = 'black'; 
+        bufCtx.fill();
+
+        // D. REFLEJOS ESPECULARES (TEARDROP REFLECTIONS) - Dan el realismo húmedo
+        // Reflejo principal
+        drawSoftDot(irisX + irisRad*0.3, irisY - irisRad*0.3, scale*0.08, 'white');
+        // Reflejo secundario suave
+        drawSoftDot(irisX - irisRad*0.2, irisY + irisRad*0.2, scale*0.15, 'rgba(150,150,150,0.5)');
+
+        bufCtx.restore(); // Dejamos de recortar dentro del globo ocular
+
+        // --- DETALLES EXTERNOS ---
+
+        // E. LAGRIMAL (Caruncle)
+        // Pequeño bulto rosado en la esquina interior
+        let tearX = centerX - scale * 0.95;
+        let tearY = centerY + scale * 0.1;
+        let tearGrad = bufCtx.createRadialGradient(tearX, tearY, 0, tearX, tearY, scale*0.15);
+        tearGrad.addColorStop(0, '#555');
+        tearGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        bufCtx.fillStyle = tearGrad;
+        bufCtx.beginPath();
+        bufCtx.arc(tearX, tearY, scale * 0.12, 0, Math.PI*2);
+        bufCtx.fill();
+
+
+        // F. PARPADOS Y PESTAÑAS (EYELIDS & LASHES)
+        // Espesor del párpado (Rim light)
+        bufCtx.lineWidth = scale * 0.04;
+        bufCtx.strokeStyle = 'rgba(60,60,60,0.5)';
+        bufCtx.lineCap = 'round';
+        
+        // Pestañas Superiores (Algoritmo generativo)
+        drawLashes(centerX, centerY, scale, true); // Arriba
+        drawLashes(centerX, centerY, scale, false); // Abajo
+        
+        // Pliegue de piel superior (Eyelid Crease)
+        bufCtx.beginPath();
+        bufCtx.moveTo(centerX - scale * 1.0, centerY - scale * 0.3);
+        bufCtx.quadraticCurveTo(centerX, centerY - scale * 0.95, centerX + scale * 1.0, centerY - scale * 0.35);
+        bufCtx.lineWidth = scale * 0.08;
+        bufCtx.strokeStyle = 'rgba(30,30,30, 0.4)';
+        bufCtx.stroke();
+    }
+
+    /** Helper para pintar fibras del iris */
+    function drawIrisDetailed(x, y, r) {
+        bufCtx.save();
+        bufCtx.translate(x, y);
+        
+        // Base color
+        let grad = bufCtx.createRadialGradient(0,0, r*0.2, 0,0, r);
+        grad.addColorStop(0, '#777'); // Hazel center
+        grad.addColorStop(0.5, '#ddd'); // Main iris color (Bright for matrix)
+        grad.addColorStop(0.9, '#333'); // Limbic ring (dark outline)
+        bufCtx.beginPath();
+        bufCtx.arc(0, 0, r, 0, Math.PI*2);
+        bufCtx.fillStyle = grad;
+        bufCtx.fill();
+
+        // Noise lines (Fibras musculares)
+        for(let i=0; i<80; i++) {
+            let ang = (i/80) * Math.PI*2;
+            let len = r * (0.5 + Math.random()*0.4); // Random lengths
+            
+            bufCtx.rotate(ang + (Math.random()-0.5)*0.2);
+            bufCtx.beginPath();
+            bufCtx.moveTo(r * 0.3, 0); // Start outside pupil
+            bufCtx.lineTo(len, 0);
+            
+            // Random fiber darkness/lightness
+            let shade = Math.floor(Math.random()*255);
+            bufCtx.lineWidth = Math.random() * 2;
+            bufCtx.strokeStyle = `rgba(${shade},${shade},${shade},0.3)`;
+            bufCtx.stroke();
+            bufCtx.rotate(-(ang + (Math.random()-0.5)*0.2)); // Reset rot
+        }
+        bufCtx.restore();
+    }
+
+    /** Helper para pintar ruido de piel (puntos difusos) */
+    function drawSkinNoise(cx, cy, scale) {
+        // Generamos miles de puntos tenues alrededor para dar volumen a la cara
+        for (let i = 0; i < 600; i++) {
+            let dist = (Math.random() + Math.random()) * scale * 1.5; // Gaussian approx
+            let angle = Math.random() * Math.PI * 2;
+            let px = cx + Math.cos(angle) * dist;
+            let py = cy + Math.sin(angle) * dist * 0.8; // Ellipsoidal face
+
+            // Máscara: No pintar sobre el ojo mismo, solo piel alrededor
+            let eyeDist = Math.hypot(px - cx, py - cy);
+            if (eyeDist > scale * 0.9) {
+                let brightness = Math.random() * 0.12; 
+                // Iluminación simulada: Parte superior de la ceja es más brillante
+                if(py < cy - scale*0.8) brightness += 0.05; 
+                
+                bufCtx.fillStyle = `rgba(255,255,255, ${brightness})`;
+                bufCtx.fillRect(px, py, 2, 2);
+            }
+        }
+    }
+
+    /** Helper para Pestañas */
+    function drawLashes(cx, cy, scale, isUpper) {
+        let count = 30;
+        let startAngle = isUpper ? Math.PI + 0.2 : 0.2;
+        
+        for(let i=0; i<count; i++) {
+            // Calcular posición a lo largo del párpado (interpolación simple)
+            let t = i / count; // 0 to 1
+            let lx = (cx - scale) + (scale * 2 * t);
+            
+            // Curvatura aproximada del parpado
+            let curveY = Math.sin(t * Math.PI) * scale * (isUpper ? 0.6 : 0.6); 
+            let ly = cy + (isUpper ? -curveY : curveY);
+
+            // Dirección de la pestaña (radial hacia afuera)
+            let dirX = (t - 0.5) * 40; 
+            let dirY = isUpper ? -scale * 0.4 : scale * 0.4;
+
+            // Dibujar pestaña como un path fino blanco (brillo)
+            bufCtx.beginPath();
+            bufCtx.moveTo(lx, ly);
+            bufCtx.quadraticCurveTo(lx + dirX, ly + dirY * 0.5, lx + dirX * 1.5, ly + dirY);
+            
+            // Pestañas densas pero semitransparentes
+            bufCtx.strokeStyle = `rgba(200, 200, 200, ${Math.sin(t*Math.PI) * 0.6})`;
+            bufCtx.lineWidth = 1;
+            bufCtx.stroke();
+        }
+    }
+
+    function drawSoftDot(x, y, r, color) {
+        let g = bufCtx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, 'transparent');
+        bufCtx.fillStyle = g;
+        bufCtx.beginPath();
+        bufCtx.arc(x, y, r, 0, Math.PI*2);
+        bufCtx.fill();
+    }
+
+
+    /** 
+     * RENDERIZADO FINAL: Convertir Mapa -> Texto Matrix 
+     */
+    function animate() {
+        // A. Movimiento Suave del Ojo (Interpolación Lineal)
+        // Movemos el "current" hacia el "target" un 10% cada frame
+        let dx = targetX - currentX;
+        let dy = targetY - currentY;
+        currentX += dx * 0.1;
+        currentY += dy * 0.1;
+
+        // B. Actualizar Mapa del Ojo (Buffer invisible)
+        // Reducimos scale un poco si el mouse se aleja del centro (Efecto profundidad)
+        let centerDist = Math.hypot(currentX - w/2, currentY - h/2);
+        let dynamicScale = Math.min(w, h) * 0.35 - (centerDist * 0.05);
+        drawEyeMap(currentX, currentY, dynamicScale);
+
+        // Extraer los datos de píxeles para leer brillo
+        // Leemos cada 5 pixeles para performance, no pixel por pixel exacto
+        // NOTA: Para super performance, podríamos no leer imageData, pero para realismo necesitamos leer el dibujo complejo.
+        let imgData = bufCtx.getImageData(0, 0, w, h).data; // Heavy op, but needed for realism
+        let width = w; // lock width for closure
+
+        // C. Render Matrix Rain
+        // Semi-clear screen to create trails
+        ctx.fillStyle = "rgba(0, 0, 0, 0.08)";
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.font = "bold " + FONT_SIZE + "px Consolas";
+
+        for (let i = 0; i < particles.length; i++) {
+            let p = particles[i];
+
+            // Mover gota
+            p.y += p.v * FONT_SIZE;
+            
+            // Reset al llegar al fondo
+            if (p.y > h) {
+                p.y = Math.random() * -100;
+                p.v = (Math.random() * 0.5) + 0.3;
+            }
+
+            // Calcular coordenadas enteras para leer mapa
+            let mx = Math.floor(p.x);
+            let my = Math.floor(p.y);
+            
+            let r = 0;
+            // Verificar limites array
+            if(mx >=0 && mx < w && my >= 0 && my < h) {
+                let index = (my * w + mx) * 4;
+                r = imgData[index]; // Canal rojo = Brillo (ya que dibujamos en escala de grises)
+            }
+
+            // Seleccionar caracter random
+            let char = CHARS[Math.floor(Math.random() * CHARS.length)];
+            
+            // --- LÓGICA DE COLOR MATRICIAL ---
+            
+            if (r > 10) { 
+                // SI HAY IMAGEN DEL OJO DETRÁS:
+                // El brillo define la visibilidad y el color del texto.
+                
+                let brightness = r / 255;
+                let green = 255; 
+                let alpha = brightness;
+                
+                // Colorimetria estilo película:
+                // Zonas oscuras = Verde Oscuro Matrix
+                // Zonas claras = Verde Fluorescente
+                // Zonas brillantes (pupila brillo) = Blanco Cian
+
+                if(brightness > 0.85) {
+                    ctx.fillStyle = `rgba(200, 255, 255, ${alpha})`; // Reflejo blanco/azul
+                } else if (brightness > 0.4) {
+                    ctx.fillStyle = `rgba(0, 255, 50, ${alpha})`; // Verde puro
+                } else {
+                    ctx.fillStyle = `rgba(0, 100, 0, ${alpha * 0.8})`; // Verde sombra
+                }
+
+                // El ojo es "Solido", así que las letras no caen dentro del ojo
+                // Sino que se quedan fijas o vibran para formar la imagen? 
+                // En la imagen de referencia llueven SOBRE el ojo y lo iluminan.
+                ctx.fillText(char, p.x, p.y);
+
+            } else {
+                // SI ES FONDO NEGRO:
+                // Ocasional letra "glitch" verde muy oscura en el fondo
+                if(Math.random() > 0.985) {
+                    ctx.fillStyle = "#0f2"; 
+                    // ctx.fillText(char, p.x, p.y); // Descomentar para lluvia de fondo completa
+                }
+            }
+            
+            // Efecto especial: El texto dentro de la pupila brilla y cambia más rápido
+            if (r > 200 && Math.random() > 0.5) {
+                 ctx.shadowBlur = 5;
+                 ctx.shadowColor = "#0f0";
+                 ctx.fillText(char, p.x, p.y);
+                 ctx.shadowBlur = 0;
+            }
+        }
+        
+        requestAnimationFrame(animate);
+    }
+
+    // EVENTOS
+    window.addEventListener('resize', init);
+    window.addEventListener('mousemove', e => {
+        targetX = e.clientX;
+        targetY = e.clientY;
+    });
+
+    init();
+    animate();
+
+</script>
+
+</body>
+</html>
